@@ -30,7 +30,10 @@ flowchart LR
 | | `room_point_cloud.py` | Static arena point cloud from the median background of both videos |
 | `vggt/` | `vggt_tail_compare.py` | Runs public VGGT (full frame or crop around the tail) and grades its tail depth |
 | | `compare_vggt_omega.py` | Grades a per-pixel VGGT-Ω export (e.g. Jialeng's) against the triangulated tail |
-| `results/frame3128/` | | Triangulated tail + VGGT-Ω comparison for trial 1703, frame 3128 |
+| `results/calibration/` | | Board epipolar check + triangulated board corners (3D plot + CSV) |
+| `results/frame3128/` | | Triangulated tail (matches, 3D plot, CSV) + VGGT-Ω comparison for trial 1703, frame 3128 |
+| `results/frame1200/` | | Earlier triangulated tail, frame 1200 |
+| `results/room/` | | Room point cloud run: brightened backgrounds + output |
 | `docs/` | | Explainer diagrams (intrinsics/extrinsics, epipolar vs triangulation, VGGT, TrackDeform3D) |
 | `extras/` | | Earlier exploration (2023 data inventory, CoTracker3 vs TrackDeform3D, first epipolar test) |
 
@@ -44,10 +47,42 @@ Videos are **not** in the repo (hundreds of MB each); they live in the lab Dropb
 - Cameras ~**5.1 m** apart, ~**76°** between viewing directions; board ~3.55 m from Primary
 - Does **not** fit the Nov 15, 2023 `Jump_Real` videos (~1000 px epipolar error → cameras moved)
 
+**Epipolar check:** a corner circled in Primary must lie on its coloured line in Secondary.
+
+![Epipolar check on the board](results/calibration/epipolar_check_board.png)
+
+**Board triangulated in 3D:** the corners come out as a flat 14×9 grid, 40 mm apart.
+
+![Board corners in 3D](results/calibration/board_3d.png)
+
 ## Results: trial 1703, frame 3128
 
 **Triangulated tail (ground truth):** 19 points, length **142 mm**, 3.71–3.78 m from Primary
 (Jialeng's independent stereo estimate on the same frame: 151.5 mm).
+
+**Matching the tail in both views:** I clicked the tail in each view (base→tip). Each coloured
+point in Primary gives a same-coloured epipolar line in Secondary, and the matched point is where
+that line crosses my clicked tail.
+
+![Tail matches, frame 3128](results/frame3128/tail_check_frame3128.png)
+
+**My triangulated tail in 3D** (`tail_points_3d_frame3128.csv`):
+
+![Triangulated tail, frame 3128](results/frame3128/tail_3d_frame3128.png)
+
+**Frame 1200 (first run, 10 points, 157 mm):**
+
+![Triangulated tail, frame 1200](results/frame1200/tail_3d_frame1200.png)
+
+**Room point cloud** (`room_point_cloud.py`): median background of each camera with the jerboa
+removed, brightened, then 721 epipolar matches triangulated. Median depth is 3.51 m, which fits the
+board at about 3.55 m. The independent fit check was inconclusive (only 13 matches) because the
+two views are dark and look at the room from very different angles.
+
+![Brightened backgrounds](results/room/bright_backgrounds.png)
+![Room point cloud printout](results/room/room_cloud_printout.png)
+
+### VGGT comparison
 
 | | Original VGGT (2 views, this repo) | VGGT-Ω (Jialeng's export) |
 |---|---|---|
