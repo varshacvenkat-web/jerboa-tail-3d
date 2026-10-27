@@ -1,0 +1,11 @@
+*.avi
+*.mp4
+*.zip
+*.npy
+*.npz
+__pycache__/
+.ipynb_checkpoints/
+# generated outputs (keep curated results/ only)
+/*.png
+/*.csv
+/*.ply

@@ -1,0 +1,5 @@
+numpy
+opencv-contrib-python>=4.7   # cv2.aruco CharucoDetector
+matplotlib
+pandas
+# VGGT step only (GPU): torch, plus the VGGT code from https://github.com/facebookresearch/vggt

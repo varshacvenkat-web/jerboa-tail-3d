@@ -1,0 +1,111 @@
+# Jerboa Tail 3D: calibration → triangulation → VGGT evaluation
+
+Measuring the 3D shape of a jerboa's tail from two synchronized high-speed cameras, and using that
+measurement as ground truth to evaluate VGGT / VGGT-Ω depth (ROAHM lab, mentor: Yeheng Zong).
+
+**Author:** Varsha Venkatapathy
+
+```mermaid
+flowchart LR
+  A[ChArUco board videos] --> B[inspect_board.py<br/>find board layout]
+  B --> C[calib_extrinsics.py<br/>R, t between cameras]
+  C --> D[verify_calibration.py<br/>epipolar + 3D board check]
+  C --> E[test_calib_on_video.py<br/>does calib fit a trial?]
+  E --> F[tail_3d.py<br/>click tail in both views<br/>→ triangulated 3D tail]
+  F --> G[vggt_tail_compare.py<br/>run VGGT, grade tail]
+  F --> H[compare_vggt_omega.py<br/>grade a VGGT-Ω export]
+  C --> I[room_point_cloud.py<br/>static arena cloud]
+```
+
+## Repository layout
+
+| Folder | Script | What it does |
+|---|---|---|
+| `calibration/` | `inspect_board.py` | Detects the ChArUco board (dictionary + 14×9 grid) in the calibration video |
+| | `calib_extrinsics.py` | Syncs the two videos and solves R, t (intrinsics K, D held fixed) with `cv2.stereoCalibrate` |
+| | `verify_calibration.py` | Epipolar-line check + triangulates board corners (should be 40 mm apart, flat) |
+| | `test_calib_on_video.py` | Checks whether a calibration still fits a recording (static background, no sync needed) |
+| | `extrinsics_20260731.json` | Calibration result for the July 31, 2026 session |
+| `triangulation/` | `tail_3d.py` | Click the tail base→tip in both views; epipolar matching + triangulation → 3D tail points (mm) |
+| | `room_point_cloud.py` | Static arena point cloud from the median background of both videos |
+| `vggt/` | `vggt_tail_compare.py` | Runs public VGGT (full frame or crop around the tail) and grades its tail depth |
+| | `compare_vggt_omega.py` | Grades a per-pixel VGGT-Ω export (e.g. Jialeng's) against the triangulated tail |
+| `results/frame3128/` | | Triangulated tail + VGGT-Ω comparison for trial 1703, frame 3128 |
+| `docs/` | | Explainer diagrams (intrinsics/extrinsics, epipolar vs triangulation, VGGT, TrackDeform3D) |
+| `extras/` | | Earlier exploration (2023 data inventory, CoTracker3 vs TrackDeform3D, first epipolar test) |
+
+Videos are **not** in the repo (hundreds of MB each); they live in the lab Dropbox
+(`Research Projects/2025 Wall slap/data/`).
+
+## Calibration result (July 31, 2026 session)
+
+- Stereo reprojection RMS **0.23 px**; frame offset between cameras **0**
+- Board corners triangulate **40.00 ± 0.03 mm** apart (true 40 mm), flat to **0.06 mm**
+- Cameras ~**5.1 m** apart, ~**76°** between viewing directions; board ~3.55 m from Primary
+- Does **not** fit the Nov 15, 2023 `Jump_Real` videos (~1000 px epipolar error → cameras moved)
+
+## Results: trial 1703, frame 3128
+
+**Triangulated tail (ground truth):** 19 points, length **142 mm**, 3.71–3.78 m from Primary
+(Jialeng's independent stereo estimate on the same frame: 151.5 mm).
+
+| | Original VGGT (2 views, this repo) | VGGT-Ω (Jialeng's export) |
+|---|---|---|
+| Camera pose | Secondary rotation off by ~134° | 2.57° (10-view, Jialeng) |
+| Tail visible in depth? | No — flattened onto the wall | **Yes** — ~205 mm in front of the wall |
+| Depth trend along tail | Opposite (corr −0.98) | **Same** (corr +0.96) |
+| Absolute depth | ~5× too far | +870 mm (+23%) too far |
+| After one global scale fix | — | median 34 mm, worst 141 mm |
+| Tail length | — | 415 mm (337 after scale fix) vs 142 mm |
+
+![VGGT-Ω vs triangulated tail](results/frame3128/vggt_omega_vs_triangulation_f3128.png)
+
+**Takeaway:** VGGT-Ω detects the tail and its rough 3D direction, but its absolute depth, the
+depth change along the tail (~3× exaggerated) and the tail length are not accurate enough;
+stereo triangulation remains the ground truth. One frame so far.
+
+## Running in Google Colab
+
+```python
+from google.colab import drive; drive.mount('/content/drive')
+!git clone https://github.com/<your-username>/jerboa-tail-3d.git   # private repo: use a token URL
+%cd jerboa-tail-3d
+PRIMARY   = '/content/drive/MyDrive/PrimaryCamera_20260731_1703_000000.avi'
+SECONDARY = '/content/drive/MyDrive/SecondaryCamera_20260731_1703_000000.avi'
+CALIB     = 'calibration/extrinsics_20260731.json'
+```
+
+**Calibration** (once per camera setup):
+```python
+!python calibration/inspect_board.py "PRIMARY_CALIB.avi"
+!python calibration/calib_extrinsics.py "PRIMARY_CALIB.avi" "SECONDARY_CALIB.avi"   # -> extrinsics.json
+!python calibration/verify_calibration.py "PRIMARY_CALIB.avi" "SECONDARY_CALIB.avi"
+!python calibration/test_calib_on_video.py "{PRIMARY}" "{SECONDARY}" --calib {CALIB}
+```
+
+**Triangulate the tail** (click base → tip in both views):
+```python
+import sys; sys.path.insert(0, 'triangulation'); import tail_3d
+tail_3d.preview(PRIMARY, SECONDARY, calib=CALIB)
+X = tail_3d.run(PRIMARY, SECONDARY, frame=3128, calib=CALIB)   # -> tail_points_3d.csv
+```
+
+**Grade VGGT** (GPU runtime; `!git clone https://github.com/facebookresearch/vggt.git /content/vggt`):
+```python
+sys.path.insert(0, 'vggt'); import vggt_tail_compare as V
+V.run(PRIMARY, SECONDARY, frame=3128, calib=CALIB)        # full frame, 2 views
+V.run_crop(PRIMARY, SECONDARY, frame=3128, calib=CALIB)   # cropped around the tail
+```
+
+**Grade a VGGT-Ω export:**
+```bash
+python vggt/compare_vggt_omega.py --bundle camera_a_per_pixel_bundle.npz \
+  --tail tail_points_3d.csv --calib calibration/extrinsics_20260731.json \
+  --image camera_a_model_input.png --rotation cw90
+```
+
+## Notes / caveats
+- Intrinsics (K, D) for both cameras were provided by Yeheng and held fixed during calibration.
+- Videos are dark; scripts brighten frames (percentile stretch + CLAHE) before matching.
+- Triangulated depth is sparse (only clicked/matched tail points), from manual clicks.
+- VGGT results: one frame, two views. More frames needed before general conclusions.
