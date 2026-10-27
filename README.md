@@ -140,7 +140,7 @@ python vggt/compare_vggt_omega.py --bundle camera_a_per_pixel_bundle.npz \
 ```
 
 ## Notes / caveats
-- Intrinsics (K, D) for both cameras were provided by Yeheng and held fixed during calibration.
-- Videos are dark; scripts brighten frames (percentile stretch + CLAHE) before matching.
+- Intrinsics (K, D) for both cameras were provided and held fixed during calibration.
+- Videos are dark; scripts brighten frames  before matching.
 - Triangulated depth is sparse (only clicked/matched tail points), from manual clicks.
 - VGGT results: one frame, two views. More frames needed before general conclusions.
