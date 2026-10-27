@@ -3,7 +3,7 @@
 Measuring the 3D shape of a jerboa's tail from two synchronized high-speed cameras, and using that
 measurement as ground truth to evaluate VGGT / VGGT-Ω depth (ROAHM lab, mentor: Yeheng Zong).
 
-**Author:** Varsha Venkatapathy
+
 
 ```mermaid
 flowchart LR
