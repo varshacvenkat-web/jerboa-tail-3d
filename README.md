@@ -30,6 +30,7 @@ flowchart LR
 | | `room_point_cloud.py` | Static arena point cloud from the median background of both videos |
 | `vggt/` | `vggt_tail_compare.py` | Runs public VGGT (full frame or crop around the tail) and grades its tail depth |
 | | `compare_vggt_omega.py` | Grades a per-pixel VGGT-Ω export (e.g. Jialeng's) against the triangulated tail |
+| | `anchor_vggt_with_room.py` | Gives VGGT a ruler (mm = a·VGGT + b) fitted on the triangulated room, then re-grades the tail |
 | `results/calibration/` | | Board epipolar check + triangulated board corners (3D plot + CSV) |
 | `results/frame3128/` | | Triangulated tail (matches, 3D plot, CSV) + VGGT-Ω comparison for trial 1703, frame 3128 |
 | `results/frame1200/` | | Earlier triangulated tail, frame 1200 |
