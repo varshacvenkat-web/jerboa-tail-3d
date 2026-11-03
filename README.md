@@ -31,6 +31,7 @@ flowchart LR
 | | `click_background.py` | Click 15–20 background spots in both views (guided by epipolar lines) → trustworthy 3D points for the VGGT ruler |
 | `vggt/` | `vggt_tail_compare.py` | Runs public VGGT (full frame or crop around the tail) and grades its tail depth |
 | | `compare_vggt_omega.py` | Grades a per-pixel VGGT-Ω export (e.g. Jialeng's) against the triangulated tail |
+| | `make_tail_crops.py` | Zoomed crops around the tail (2×, 3×) for a VGGT-Ω rerun; `compare_vggt_omega.py --crop_xy` grades them |
 | | `anchor_vggt_with_room.py` | Gives VGGT a ruler (mm = a·VGGT + b) fitted on the triangulated room, then re-grades the tail |
 | `results/calibration/` | | Board epipolar check + triangulated board corners (3D plot + CSV) |
 | `results/frame3128/` | | Triangulated tail (matches, 3D plot, CSV) + VGGT-Ω comparison for trial 1703, frame 3128 |

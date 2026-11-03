@@ -63,7 +63,10 @@ def main():
     ap.add_argument("--calib", required=True)
     ap.add_argument("--image", default=None)
     ap.add_argument("--rotation", default="cw90", choices=["cw90", "ccw90", "none"])
-    ap.add_argument("--orig_wh", type=int, nargs=2, default=[1920, 1080])
+    ap.add_argument("--orig_wh", type=int, nargs=2, default=[1920, 1080],
+                    help="size of the (undistorted) image VGGT was given, before rotation; for a crop: the crop size")
+    ap.add_argument("--crop_xy", type=float, nargs=2, default=[0, 0],
+                    help="top-left corner of the crop in the undistorted full Primary frame (0 0 = no crop)")
     ap.add_argument("--wall_px", type=float, default=15, help="how far beside the tail to sample the wall")
     ap.add_argument("--out", default="vggt_omega_vs_triangulation.png")
     ap.add_argument("--title", default="")
@@ -77,7 +80,7 @@ def main():
     W, H = a.orig_wh
 
     q = (K0 @ X.T).T
-    uvr = to_model_pixels(q[:, :2] / q[:, 2:], a.rotation, W, H, w_in, h_in)
+    uvr = to_model_pixels(q[:, :2] / q[:, 2:] - np.array(a.crop_xy), a.rotation, W, H, w_in, h_in)
     smp = lambda img, p: bilinear(img if img.ndim == 3 else img[..., None], p[:, 0], p[:, 1])
     d = smp(dmm, uvr)[:, 0]
     Xv = to_primary_axes(smp(xyz, uvr), a.rotation)
@@ -98,6 +101,13 @@ def main():
     print(f"After one global scale fix (x{s:.3f}): median |depth err| {np.median(np.abs(d * s - Z)):.0f} mm, "
           f"worst {np.abs(d * s - Z).max():.0f} mm")
     print(f"Tail length: VGGT {L(Xv):.0f} mm ({L(Xv) * s:.0f} after scale fix) vs triangulated {L(X):.0f} mm")
+    # scale-free shape checks: a uniform scale (any ruler) cannot change these
+    tilt_v, tilt_t = (d[-1] - d[0]) / np.median(d), (Z[-1] - Z[0]) / np.median(Z)
+    len_v, len_t = L(Xv) / np.median(d), L(X) / np.median(Z)
+    print(f"Scale-free tilt (base->tip depth change / depth): VGGT {tilt_v * 100:+.1f}% vs triangulated "
+          f"{tilt_t * 100:+.1f}%  -> {tilt_v / tilt_t:.1f}x")
+    print(f"Scale-free length (length / depth): VGGT {len_v * 100:.1f}% vs triangulated {len_t * 100:.1f}% "
+          f"-> {len_v / len_t:.1f}x   (1.0x = right shape)")
     print(f"Confidence: on tail {np.median(ct):.2f}, on wall beside {np.median(smp(conf, l)[:, 0]):.2f}, "
           f"whole image {np.median(conf):.2f}")
 
