@@ -28,6 +28,7 @@ flowchart LR
 | | `extrinsics_20260731.json` | Calibration result for the July 31, 2026 session |
 | `triangulation/` | `tail_3d.py` | Click the tail base→tip in both views; epipolar matching + triangulation → 3D tail points (mm) |
 | | `room_point_cloud.py` | Static arena point cloud from the median background of both videos |
+| | `click_background.py` | Click 15–20 background spots in both views (guided by epipolar lines) → trustworthy 3D points for the VGGT ruler |
 | `vggt/` | `vggt_tail_compare.py` | Runs public VGGT (full frame or crop around the tail) and grades its tail depth |
 | | `compare_vggt_omega.py` | Grades a per-pixel VGGT-Ω export (e.g. Jialeng's) against the triangulated tail |
 | | `anchor_vggt_with_room.py` | Gives VGGT a ruler (mm = a·VGGT + b) fitted on the triangulated room, then re-grades the tail |
