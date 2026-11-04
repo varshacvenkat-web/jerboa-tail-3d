@@ -87,6 +87,11 @@ two views are dark and look at the room from very different angles.
 
 ### VGGT comparison
 
+**Crop test** ([details](results/frame3128/crop_test/README.md)): zooming in 2× and 3× made the tail
+sharper but its tilt *worse* (3.5× → 4.8× → 9.2× too big), so the shape error is a VGGT-Ω bias, not
+just too few pixels.
+
+
 | | Original VGGT (2 views, this repo) | VGGT-Ω (Jialeng's export) |
 |---|---|---|
 | Camera pose | Secondary rotation off by ~134° | 2.57° (10-view, Jialeng) |
