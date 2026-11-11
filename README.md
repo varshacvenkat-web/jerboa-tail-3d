@@ -87,6 +87,11 @@ two views are dark and look at the room from very different angles.
 
 ### VGGT comparison
 
+**Synthetic check** ([details](results/synthetic/README.md)): on Jialeng's 33-frame synthetic jerboa
+with the real camera layout, triangulation from tail masks is accurate to 0.8 mm (0.1 mm from perfect
+2D centrelines). The body hides the tail base in camera_b (~20% of the tail), and that hidden part is where
+the one-camera method is needed. VGGT grading is ready (`synthetic/grade_vggt_synthetic.py`).
+
 **Background ruler** ([details](results/frame3128/background_ruler/README.md)): fitting VGGT-Ω's scale on
 7 hand-clicked, triangulated background points (not the tail) cuts the tail depth error from 870 mm to
 41 mm, but the tail's tilt (+246 vs +72 mm) and length (335 vs 142 mm) stay wrong.

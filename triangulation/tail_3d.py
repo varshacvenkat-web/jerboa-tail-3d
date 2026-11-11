@@ -141,16 +141,18 @@ def crossings(line, poly):
     return out
 
 
-def reconstruct(poly0, poly1, cal, n=N_POINTS):
+def reconstruct(poly0, poly1, cal, n=N_POINTS, force_ends=True):
     """poly0/poly1: clicked tail (undistorted px), base->tip, in Primary/Secondary.
     Each Primary point is matched to a crossing of its epipolar line with the Secondary tail;
-    when a line crosses the tail several times, pick crossings that keep going base->tip (no going back)."""
+    when a line crosses the tail several times, pick crossings that keep going base->tip (no going back).
+    force_ends=False: don't assume both polylines start/end at the same tail spot (e.g. one view's base
+    is hidden behind the body, or the polylines come from masks rather than clicks)."""
     pts0, frac = resample(poly0, n)
     cands = []
     for k, (p, f) in enumerate(zip(pts0, frac)):
-        if k == 0:
+        if force_ends and k == 0:
             c = [(0.0, poly1[0], 90.0)]                 # base and tip were clicked directly
-        elif k == n - 1:
+        elif force_ends and k == n - 1:
             c = [(1.0, poly1[-1], 90.0)]
         else:
             c = crossings(cal["F"] @ np.r_[p, 1], poly1)
