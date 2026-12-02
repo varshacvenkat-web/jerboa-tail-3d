@@ -305,6 +305,18 @@ def main():
     print(f"\nImage size {size}. Board views per camera:",
           {c: sum(c in v["obs"] for v in views) for c in cams})
 
+    print("\nMoments where two cameras saw the board together (needed to place a camera):")
+    for kind in ("big", "small"):
+        pairs = {}
+        for v in views:
+            if v["board"] != kind:
+                continue
+            cs = sorted(v["obs"])
+            for i, x in enumerate(cs):
+                for y in cs[i + 1:]:
+                    pairs[(x, y)] = pairs.get((x, y), 0) + 1
+        print(f"  {kind} board: " + (", ".join(f"{x}+{y}: {n}" for (x, y), n in sorted(pairs.items())) or "none"))
+
     print("\n[1] Lenses (intrinsics):")
     intr = calibrate_intrinsics(views, cams, size)
     if a.ref not in intr:
