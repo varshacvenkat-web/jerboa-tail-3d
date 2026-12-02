@@ -6,7 +6,8 @@ square units and fix mm later with one known length (e.g. the lab's 40 mm board)
 
 Usage (in ~/Downloads, next to jerb/):
   python3 detect_board.py --take 8
-Writes board_guess.json and board_check_<camera>.jpg (detected markers drawn).
+Writes board_guess_take<N>.json and board_check_take<N>_<camera>.jpg (detected markers drawn).
+Small gold EMBiR board: add --small --dict DICT_4X4_100 (full res, 2x enlarge, contrast boost, inverted markers).
 """
 import argparse
 import json
@@ -32,6 +33,16 @@ def find_video(root, cam, num):
     sys.exit(f"Can't find GX{num}.MP4 in {d}")
 
 
+SMALL = False          # set by --small: full resolution, contrast boost, 2x enlarge, inverted markers
+
+
+def prep(g):
+    if not SMALL:
+        return g
+    g = cv2.createCLAHE(3.0, (8, 8)).apply(g)
+    return cv2.resize(g, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+
+
 def sample_frames(path, n, max_w=1920):
     cap = cv2.VideoCapture(path)
     N = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -41,9 +52,9 @@ def sample_frames(path, n, max_w=1920):
         ok, f = cap.read()
         if ok:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-            if g.shape[1] > max_w:
+            if max_w and g.shape[1] > max_w:
                 g = cv2.resize(g, (max_w, int(g.shape[0] * max_w / g.shape[1])))
-            out.append(g)
+            out.append(prep(g))
     cap.release()
     return out
 
@@ -51,6 +62,11 @@ def sample_frames(path, n, max_w=1920):
 def detect(gray, dict_name):
     d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, dict_name))
     p = cv2.aruco.DetectorParameters()
+    if SMALL:                            # tiny, shiny gold-on-black board: smaller windows, tiny markers, inverted
+        p.adaptiveThreshWinSizeMin, p.adaptiveThreshWinSizeMax, p.adaptiveThreshWinSizeStep = 3, 63, 4
+        p.minMarkerPerimeterRate = 0.003
+        p.detectInvertedMarker = True
+        p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     corners, ids, _ = cv2.aruco.ArucoDetector(d, p).detectMarkers(gray)
     return corners, (ids.ravel() if ids is not None else np.array([], int))
 
@@ -139,12 +155,16 @@ def main():
     ap.add_argument("--take", type=int, default=8)
     ap.add_argument("--root", default="jerb")
     ap.add_argument("--frames", type=int, default=40)
+    ap.add_argument("--small", action="store_true", help="small gold EMBiR board: full res, enlarge, inverted markers")
+    ap.add_argument("--dict", default=None, help="skip the dictionary search, e.g. DICT_4X4_100")
     a = ap.parse_args()
+    global SMALL
+    SMALL = a.small
     cams = TAKES[a.take]
-    frames = {c: sample_frames(find_video(a.root, c, n), a.frames) for c, n in cams.items()}
+    frames = {c: sample_frames(find_video(a.root, c, n), a.frames, max_w=None if a.small else 1920) for c, n in cams.items()}
     allf = [g for c in frames for g in frames[c]]
     print(f"Read {len(allf)} frames from {len(cams)} cameras (take {a.take}). Trying {len(DICTS)} ArUco dictionaries...")
-    dname, scores = best_dictionary(allf)
+    dname, scores = (a.dict, {a.dict: 0}) if a.dict else best_dictionary(allf)
     top = sorted(scores.items(), key=lambda kv: -kv[1])[:4]
     print("  best matches: " + ", ".join(f"{k} ({v:.0f})" for k, v in top))
 
@@ -161,7 +181,7 @@ def main():
         if best_img:
             vis = cv2.cvtColor(best_img[0], cv2.COLOR_GRAY2BGR)
             cv2.aruco.drawDetectedMarkers(vis, best_img[2], best_img[3].reshape(-1, 1))
-            cv2.imwrite(f"board_check_{c}.jpg", vis)
+            cv2.imwrite(f"board_check_take{a.take}_{c}.jpg", vis)
     if not dets:
         sys.exit("No board found with at least 6 markers in any sampled frame - check the take number.")
     max_id = max(int(ids.max()) for _, ids in dets)
@@ -177,12 +197,12 @@ def main():
                marker_to_square_ratio=round(ratio, 3), highest_marker_id=max_id,
                fit_error_in_marker_sizes=round(err, 4), frames_with_board=per_cam,
                square_length="1 (unknown mm - set later from a known length)")
-    json.dump(out, open("board_guess.json", "w"), indent=2)
+    json.dump(out, open(f"board_guess_take{a.take}.json", "w"), indent=2)
     print(f"\nBoard: {dname}, {cols} x {rows} squares, marker/square = {ratio:.2f}"
           f"{', legacy layout' if legacy else ''}   (highest marker id seen: {max_id})")
     print(f"  fit error {err:.3f} marker-widths" + (f" (next best {runner[1]}x{runner[2]}: {runner[0]:.3f})" if runner else ""))
     print("  frames (of %d sampled per camera) where each camera sees the board: %s" % (a.frames, per_cam))
-    print("Saved board_guess.json and board_check_<camera>.jpg")
+    print(f"Saved board_guess_take{a.take}.json and board_check_take{a.take}_<camera>.jpg")
     if err > 0.1:
         print("WARNING: weak fit - the grid guess may be wrong. Send me the board_check images.")
 
