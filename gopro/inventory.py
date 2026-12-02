@@ -8,6 +8,8 @@ told apart at a glance.
 
 Usage (Colab, after copying the data to Drive):
   !python inventory.py "/content/drive/MyDrive/20261119_MaggieJerbMegaData"
+  add --lrv to use GoPro's small .LRV preview copies instead of the full .MP4s (much faster;
+  GL010031.LRV has the same length and timing as GX010031.MP4)
 Each sub-folder (GoPro1, Goropro2, G3, G4, G5, ...) is treated as one camera.
 
 Outputs: inventory.csv, contact_<camera>.jpg
@@ -51,12 +53,15 @@ def thumb(path, w=320):
     return cv2.resize(f, (w, int(w * f.shape[0] / f.shape[1])))
 
 
-def main(root):
+def main(root, use_lrv=False):
     cams = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
     rows = []
     for cam in cams:
-        vids = sorted(f for f in os.listdir(os.path.join(root, cam)) if f.lower().endswith(VIDEO)
-                      and not f.lower().endswith(".lrv"))          # .LRV = GoPro low-res preview copies
+        files = os.listdir(os.path.join(root, cam))
+        if use_lrv:
+            vids = sorted(f for f in files if f.lower().endswith(".lrv"))
+        else:
+            vids = sorted(f for f in files if f.lower().endswith(VIDEO) and not f.lower().endswith(".lrv"))
         tiles = []
         for name in vids:
             p = os.path.join(root, cam, name)
@@ -95,4 +100,5 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".")
+    args = [a for a in sys.argv[1:] if a != "--lrv"]
+    main(args[0] if args else ".", use_lrv="--lrv" in sys.argv)
