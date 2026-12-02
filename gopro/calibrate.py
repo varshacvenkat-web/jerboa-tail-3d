@@ -261,6 +261,12 @@ def bundle_adjust(views, intr, T, s, ref, solve_small=False):
     for j, c, n in rows:
         per_cam.setdefault(c, []).append(np.linalg.norm(res[r0:r0 + n], axis=1)); r0 += n
     per_cam = {c: float(np.median(np.concatenate(e))) for c, e in per_cam.items()}
+    per_take, r0 = {}, 0
+    for j, c, n in rows:
+        per_take.setdefault((use[j]["take"], c), []).append(np.linalg.norm(res[r0:r0 + n], axis=1)); r0 += n
+    print("  median corner error by take and camera (a bad sync or a moved camera shows up as one big number):")
+    for (t, c), e in sorted(per_take.items()):
+        print(f"    take {t} {c:9s} {np.median(np.concatenate(e)):7.2f} px  ({len(e)} views)")
     return Tc, sc, per_cam, (use, b)
 
 
