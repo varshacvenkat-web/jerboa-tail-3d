@@ -184,10 +184,22 @@ def main():
             cv2.imwrite(f"board_check_take{a.take}_{c}.jpg", vis)
     if not dets:
         sys.exit("No board found with at least 6 markers in any sampled frame - check the take number.")
-    max_id = max(int(ids.max()) for _, ids in dets)
-    fits = fit_grid(dets, max_id)
+    # a stray false detection (e.g. a "marker" on the stairs) can carry a high id and make the board
+    # look bigger than it is: only trust ids seen in at least 3 frames
+    from collections import Counter
+    seen = Counter(int(i) for _, ids in dets for i in set(ids.tolist()))
+    real = {i for i, n in seen.items() if n >= 3}
+    dropped = sorted(set(seen) - real)
+    if dropped:
+        print(f"  ignoring ids seen in fewer than 3 frames (likely false detections): {dropped}")
+    dets = [(tuple(c for c, i in zip(cs, ids) if int(i) in real), np.array([i for i in ids if int(i) in real]))
+            for cs, ids in dets]
+    dets = [(cs, ids) for cs, ids in dets if len(ids) >= 6]
+    max_id = max(real)
+    tidy = lambda fs: sorted(fs, key=lambda f: (round(f[0], 3), f[1] * f[2]))   # equal fit: smaller board wins
+    fits = tidy(fit_grid(dets, max_id))
     if not fits or fits[0][0] > 0.05:                          # not every marker seen? allow bigger boards
-        fits = sorted(fits + fit_grid(dets, max_id, slack=40))
+        fits = tidy(fits + fit_grid(dets, max_id, slack=40))
     if not fits:
         sys.exit("Couldn't fit a ChArUco grid - send me board_check_*.jpg.")
     err, cols, rows, legacy, used = fits[0]
