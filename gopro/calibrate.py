@@ -3,8 +3,9 @@ Calibrate the GoPros: each camera's lens (K, distortion) and where each camera s
 
 Uses two ChArUco boards:
   big   (take 6): calib.io 14x9, DICT_5X5_100, 40 mm squares, 30 mm markers   -> gives real millimetres
-  small (takes 5, 8): EMBiR gold PCB 14x10, DICT_4X4_100 (inverted), marker/square 0.677, size unknown
-The small board's square size is solved for, because the same cameras saw both boards.
+  small (takes 5, 8): EMBiR gold PCB 14x10, DICT_4X4_100 (inverted), 15 mm squares, 10.5 mm markers
+  (both sizes from the boards' printed labels). With --solve_small_size the small board's square size is
+  instead solved from the videos, as a check (it came out 15.04 mm before the label was read).
 (Assumes the cameras did not move between takes 5, 6 and 8.)
 
 Steps:
@@ -36,7 +37,7 @@ from detect_board import TAKES, find_video
 
 BOARDS = {
     "big":   dict(dict="DICT_5X5_100", size=(14, 9), square=40.0, marker=30.0, small=False),
-    "small": dict(dict="DICT_4X4_100", size=(14, 10), square=1.0, marker=0.677, small=True),
+    "small": dict(dict="DICT_4X4_100", size=(14, 10), square=15.0, marker=10.5, small=True),
 }
 TAKE_BOARD = {5: "small", 6: "big", 8: "small"}
 MIN_CORNERS = 8
@@ -141,7 +142,7 @@ def board_pose(view, c, intr):
     return to_T(r, t) if ok else None
 
 
-def initial_extrinsics(views, intr, ref):
+def initial_extrinsics(views, intr, ref, solve_small=False):
     """Camera-from-ref transforms (mm) by walking camera pairs that saw the big board together,
     then the small board (whose square size s is guessed from pairs already placed)."""
     cams = list(intr)
@@ -184,13 +185,13 @@ def initial_extrinsics(views, intr, ref):
                 base_sq = np.linalg.norm(rel[:3, 3])
                 if base_sq > 1e-6:
                     ratios.append(base_mm / base_sq)
-    s = float(np.median(ratios)) if ratios else 15.0
+    s = (float(np.median(ratios)) if ratios else 1.0) if solve_small else 1.0
     link("small", s)
     return T, s
 
 
 # ---------------------------------------------------------------- bundle adjustment
-def bundle_adjust(views, intr, T, s, ref):
+def bundle_adjust(views, intr, T, s, ref, solve_small=False):
     cams = [c for c in T if c != ref]
     ci = {c: i for i, c in enumerate(cams)}
     use = [v for v in views if sum(c in T for c in v["obs"]) >= 1 and any(c in T for c in v["obs"])]
@@ -210,7 +211,9 @@ def bundle_adjust(views, intr, T, s, ref):
         bp0.append(np.r_[from_T(Bref)]); keep.append(v)
     use = keep
     nc, nv = len(cams), len(use)
-    x0 = np.r_[np.ravel(x0) if cams else np.zeros(0), np.ravel(bp0), np.log(s)]
+    x0 = np.r_[np.ravel(x0) if cams else np.zeros(0), np.ravel(bp0)]
+    if solve_small:
+        x0 = np.r_[x0, np.log(s)]
 
     rows = []                                                # (view index, camera) per residual block
     for j, v in enumerate(use):
@@ -224,7 +227,7 @@ def bundle_adjust(views, intr, T, s, ref):
         for c in cams:
             k = 6 * ci[c]; Tc[c] = to_T(x[k:k + 3], x[k + 3:k + 6])
         b = x[6 * nc: 6 * nc + 6 * nv].reshape(nv, 6)
-        return Tc, b, float(np.exp(x[-1]))
+        return Tc, b, (float(np.exp(x[-1])) if solve_small else 1.0)
 
     def resid(x):
         Tc, b, sc = unpack(x)
@@ -246,10 +249,10 @@ def bundle_adjust(views, intr, T, s, ref):
         if c != ref:
             A[sl, 6 * ci[c]: 6 * ci[c] + 6] = 1
         A[sl, 6 * nc + 6 * j: 6 * nc + 6 * j + 6] = 1
-        if use[j]["board"] == "small":
+        if solve_small and use[j]["board"] == "small":
             A[sl, len(x0) - 1] = 1
         r0 += 2 * n
-    print(f"  fine-tuning {nc} camera positions, {nv} board positions and the small-board size "
+    print(f"  fine-tuning {nc} camera positions and {nv} board positions "
           f"against {nres // 2} corner sightings...")
     sol = least_squares(resid, x0, jac_sparsity=A, loss="huber", f_scale=2.0, x_scale="jac", max_nfev=200, verbose=0)
     Tc, b, sc = unpack(sol.x)
@@ -295,6 +298,8 @@ def main():
     ap.add_argument("--ref", default="G4")
     ap.add_argument("--samples", type=int, default=60)
     ap.add_argument("--root", default="jerb")
+    ap.add_argument("--solve_small_size", action="store_true",
+                    help="ignore the small board's printed 15 mm and solve its size from the videos (a check)")
     a = ap.parse_args()
 
     views, size = [], None
@@ -323,15 +328,16 @@ def main():
         sys.exit(f"The reference camera {a.ref} has no lens calibration - pick another --ref.")
 
     print("\n[2] First guess of camera positions:")
-    T, s0 = initial_extrinsics(views, intr, a.ref)
-    print(f"  placed: {sorted(T)}; small-board square first guess {s0:.2f} mm")
+    T, s0 = initial_extrinsics(views, intr, a.ref, a.solve_small_size)
+    print(f"  placed: {sorted(T)}")
     missing = [c for c in cams if c not in T]
     if missing:
         print(f"  NOT placed (never saw a board together with a placed camera): {missing}")
 
     print("\n[3] Bundle adjustment:")
-    Tc, s, per_cam, _ = bundle_adjust(views, intr, T, s0, a.ref)
-    print(f"  small-board square size: {s:.2f} mm   (marker {s * 0.677:.2f} mm)")
+    Tc, s, per_cam, _ = bundle_adjust(views, intr, T, s0, a.ref, a.solve_small_size)
+    s *= BOARDS["small"]["square"]
+    print(f"  small-board square size: {s:.2f} mm" + (" (solved from video; label says 15.00)" if a.solve_small_size else " (from its label)"))
     for c, e in per_cam.items():
         print(f"  {c}: median corner error {e:.2f} px")
 
