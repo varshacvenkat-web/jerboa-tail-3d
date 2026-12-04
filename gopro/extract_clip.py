@@ -21,7 +21,8 @@ import shutil
 import cv2
 import numpy as np
 
-from detect_board import TAKES, find_video
+from detect_board import find_video
+from sync_audio import TAKES          # has every take (5-9), including the jerboa takes 7 and 9
 
 GOOD = ["GoPro1", "Goropro2", "G3"]
 
