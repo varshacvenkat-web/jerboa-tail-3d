@@ -70,19 +70,21 @@ def find_corners(gray, name, det):
     return ci.ravel().astype(int), cc.reshape(-1, 2) / up
 
 
-def collect(take, ref, n_samples, root):
+def collect(take, ref, n_samples, root, exclude=()):
     """Grab the same moment from every camera, n_samples times across the take."""
     name = TAKE_BOARD[take]
     board, det = make_detector(name)
     sync = json.load(open(f"sync_take{take}.json"))
     if sync["reference"] != ref:
         sys.exit(f"sync_take{take}.json uses reference {sync['reference']}, not {ref}. Rerun sync_audio.py --ref {ref}.")
-    caps = {c: cv2.VideoCapture(find_video(root, c, n)) for c, n in TAKES[take].items()}
+    caps = {c: cv2.VideoCapture(find_video(root, c, n)) for c, n in TAKES[take].items() if c not in exclude or c == ref}
     nfr = {c: int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) for c, cap in caps.items()}
     views, size = [], None
     for k, fr in enumerate(np.linspace(nfr[ref] * 0.03, nfr[ref] * 0.97, n_samples).astype(int)):
         obs = {}
         for c, cap in caps.items():
+            if c in exclude:
+                continue
             f = int(round(fr - sync["offset_frames"][c]))          # frame in ref = frame in cam + offset
             if not 0 <= f < nfr[c]:
                 continue
@@ -301,7 +303,10 @@ def triangulate_check(views, intr, Tc):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--takes", type=int, nargs="+", default=[5, 6, 8])
-    ap.add_argument("--ref", default="G4")
+    ap.add_argument("--ref", default="G4", help="camera whose clock the sync files use (sync_audio --ref)")
+    ap.add_argument("--origin", default=None,
+                    help="camera placed at (0,0,0); default = --ref. Use when the sync reference fits badly")
+    ap.add_argument("--exclude", nargs="*", default=[], help="cameras to leave out, e.g. --exclude G4 G5")
     ap.add_argument("--samples", type=int, default=60)
     ap.add_argument("--root", default="jerb")
     ap.add_argument("--solve_small_size", action="store_true",
@@ -310,7 +315,7 @@ def main():
 
     views, size = [], None
     for t in a.takes:
-        v, sz = collect(t, a.ref, a.samples, a.root)
+        v, sz = collect(t, a.ref, a.samples, a.root, set(a.exclude))
         views += v; size = size or sz
     cams = sorted({c for v in views for c in v["obs"]} | set(TAKES[a.takes[0]]))
     print(f"\nImage size {size}. Board views per camera:",
@@ -330,18 +335,20 @@ def main():
 
     print("\n[1] Lenses (intrinsics):")
     intr = calibrate_intrinsics(views, cams, size)
-    if a.ref not in intr:
-        sys.exit(f"The reference camera {a.ref} has no lens calibration - pick another --ref.")
+    origin = a.origin or a.ref
+    cams = [c for c in cams if c not in a.exclude]
+    if origin not in intr:
+        sys.exit(f"The reference camera {origin} has no lens calibration - pick another --origin.")
 
     print("\n[2] First guess of camera positions:")
-    T, s0 = initial_extrinsics(views, intr, a.ref, a.solve_small_size)
+    T, s0 = initial_extrinsics(views, intr, origin, a.solve_small_size)
     print(f"  placed: {sorted(T)}")
     missing = [c for c in cams if c not in T]
     if missing:
         print(f"  NOT placed (never saw a board together with a placed camera): {missing}")
 
     print("\n[3] Bundle adjustment:")
-    Tc, s, per_cam, _ = bundle_adjust(views, intr, T, s0, a.ref, a.solve_small_size)
+    Tc, s, per_cam, _ = bundle_adjust(views, intr, T, s0, origin, a.solve_small_size)
     s *= BOARDS["small"]["square"]
     print(f"  small-board square size: {s:.2f} mm" + (" (solved from video; label says 15.00)" if a.solve_small_size else " (from its label)"))
     for c, e in per_cam.items():
@@ -353,7 +360,7 @@ def main():
              if len(d) else "no big-board view seen by 2+ placed cameras - can't run the 40 mm check")
     print("\n[4] Check: " + check)
 
-    out = dict(reference=a.ref, image_size=list(size), units="mm",
+    out = dict(reference=origin, sync_reference=a.ref, image_size=list(size), units="mm",
                small_board_square_mm=round(s, 3),
                note="X_cam = R @ X_ref + t  (ref = reference camera's frame)",
                cameras={})
