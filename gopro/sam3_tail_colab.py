@@ -31,12 +31,12 @@ def best_mask(out, min_score):
     masks, scores = out["masks"], out["scores"]
     if masks is None or len(scores) == 0:
         return None, 0.0
-    scores = np.asarray(scores.detach().cpu() if hasattr(scores, "detach") else scores, float).ravel()
+    scores = np.asarray(scores.detach().float().cpu() if hasattr(scores, "detach") else scores, float).ravel()
     k = int(np.argmax(scores))
     if scores[k] < min_score:
         return None, float(scores[k])
     m = masks[k]
-    m = m.detach().cpu().numpy() if hasattr(m, "detach") else np.asarray(m)
+    m = m.detach().float().cpu().numpy() if hasattr(m, "detach") else np.asarray(m)   # bfloat16 -> float first
     return np.squeeze(m) > 0.5, float(scores[k])
 
 
