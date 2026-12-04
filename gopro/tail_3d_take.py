@@ -79,7 +79,10 @@ def centreline(tail, animal):
     if animal is not None:                                   # base = end closest to the body
         body = animal & ~cv2.dilate(tail.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
         if body.any():
-            dist = cv2.distanceTransform((~body).astype(np.uint8), cv2.DIST_L2, 5)
+            # use only the thick torso, not the thin legs/feet: a hanging tail's tip can touch the feet
+            dt = cv2.distanceTransform(body.astype(np.uint8), cv2.DIST_L2, 5)
+            core = dt > 0.5 * dt.max()
+            dist = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 5)
             if dist[int(path[-1, 1]), int(path[-1, 0])] < dist[int(path[0, 1]), int(path[0, 0])]:
                 path = path[::-1]
     return path
