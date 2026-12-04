@@ -154,6 +154,7 @@ def main():
     ap.add_argument("--points", type=int, default=N_POINTS)
     ap.add_argument("--max_err", type=float, default=6.0, help="px; worse camera-points are dropped")
     ap.add_argument("--exclude", nargs="*", default=[], help="cameras whose masks are wrong, e.g. --exclude GoPro1")
+    ap.add_argument("--shifts", default=None, help="clip_shifts.json from refine_clip_sync.py (per-camera frame corrections)")
     a = ap.parse_args()
     meta = json.load(open(f"{a.masks}/frames.json"))
     cams = load_cal(a.calib, [c for c in meta["cams"] if c not in a.exclude])
@@ -161,9 +162,13 @@ def main():
     print(f"Cameras used: {sorted(cams)}")
 
     rows, seen = [], {c: 0 for c in cams}
+    shifts = json.load(open(a.shifts))["shifts"] if a.shifts else {}
+    if shifts:
+        print("Frame corrections used:", shifts)
     for fm in meta["frames"]:
-        i = fm["i"]; lines2d = {}
+        i0 = fm["i"]; i = i0; lines2d = {}
         for c in cams:
+            i = i0 + int(shifts.get(c, 0))
             tp = f"{a.masks}/{c}/{i:05d}_tail.png"
             if not os.path.exists(tp):
                 continue
@@ -176,7 +181,7 @@ def main():
             und = cv2.undistortPoints(poly.reshape(-1, 1, 2), cams[c]["K"], cams[c]["D"], P=cams[c]["K"])[:, 0]
             lines2d[c] = und; seen[c] += 1
         for k, X, nc, e in frame_3d(lines2d, cams, F, a.points, a.max_err):
-            rows.append((i, fm["time_s"], k, *X, nc, e))
+            rows.append((i0, fm["time_s"], k, *X, nc, e))
     print("Moments where each camera's tail was usable:", seen, f"of {len(meta['frames'])}")
     if not rows:
         raise SystemExit("No 3D tail points - check the overlay images in the masks folder.")
