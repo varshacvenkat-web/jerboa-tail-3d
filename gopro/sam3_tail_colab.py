@@ -91,5 +91,13 @@ def main():
     print(f"Saved {out}.zip - download it and put it next to calibration.json on your Mac")
 
 
+def run_main():
+    """SAM3 mixes bfloat16 and float32 internally; running under autocast keeps the two consistent
+    (otherwise: 'mat1 and mat2 must have the same dtype, but got BFloat16 and Float')."""
+    import torch
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+        main()
+
+
 if __name__ == "__main__":
-    main()
+    run_main()
