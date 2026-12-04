@@ -132,7 +132,7 @@ def frame_3d(lines2d, cams, F, n, max_err):
                 continue
             l = F[(guide, c)] @ np.r_[x, 1]
             hit = crossing(l / np.linalg.norm(l[:2]), fr[c][0], fr[c][1], k / (n - 1))
-            if hit is not None and abs(hit[1] - k / (n - 1)) < 0.35:
+            if hit is not None:            # a mask can show only part of the tail, so fractions needn't agree
                 obs[c] = hit[0]
         if len(obs) < 2:
             continue
@@ -150,9 +150,10 @@ def main():
     ap.add_argument("--calib", default="calibration.json")
     ap.add_argument("--points", type=int, default=N_POINTS)
     ap.add_argument("--max_err", type=float, default=6.0, help="px; worse camera-points are dropped")
+    ap.add_argument("--exclude", nargs="*", default=[], help="cameras whose masks are wrong, e.g. --exclude GoPro1")
     a = ap.parse_args()
     meta = json.load(open(f"{a.masks}/frames.json"))
-    cams = load_cal(a.calib, meta["cams"])
+    cams = load_cal(a.calib, [c for c in meta["cams"] if c not in a.exclude])
     F = {(p, q): fundamental(cams[p], cams[q]) for p in cams for q in cams if p != q}
     print(f"Cameras used: {sorted(cams)}")
 
