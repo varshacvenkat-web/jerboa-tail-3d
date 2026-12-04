@@ -272,13 +272,12 @@ def bundle_adjust(views, intr, T, s, ref, solve_small=False):
     return Tc, sc, per_cam, (use, b)
 
 
-def triangulate_check(views, intr, Tc):
-    """Triangulate big-board corners seen by 2+ cameras; distance between neighbouring corners vs 40 mm."""
-    board, _ = BOARDS_OBJ["big"]
-    cols = BOARDS["big"]["size"][0] - 1
+def triangulate_check(views, intr, Tc, kind="big"):
+    """Triangulate board corners seen by 2+ cameras; distance between neighbouring corners vs the square size."""
+    cols = BOARDS[kind]["size"][0] - 1
     d = []
     for v in views:
-        if v["board"] != "big":
+        if v["board"] != kind:
             continue
         cs = [c for c in v["obs"] if c in Tc]
         if len(cs) < 2:
@@ -354,11 +353,15 @@ def main():
     for c, e in per_cam.items():
         print(f"  {c}: median corner error {e:.2f} px")
 
-    d = triangulate_check(views, intr, Tc)
-    check = (f"big-board neighbouring corners triangulated {np.median(d):.2f} mm apart "
-             f"(should be 40.00; {len(d)} pairs, middle 80%: {np.percentile(d, 10):.2f}-{np.percentile(d, 90):.2f})"
-             if len(d) else "no big-board view seen by 2+ placed cameras - can't run the 40 mm check")
-    print("\n[4] Check: " + check)
+    lines = []
+    for kind in ("big", "small"):
+        sq = BOARDS[kind]["square"]
+        d = triangulate_check(views, intr, Tc, kind)
+        lines.append(f"{kind}-board neighbouring corners triangulated {np.median(d):.2f} mm apart "
+                     f"(should be {sq:.2f}; {len(d)} pairs, middle 80%: {np.percentile(d, 10):.2f}-{np.percentile(d, 90):.2f})"
+                     if len(d) else f"no {kind}-board view seen by 2+ placed cameras - can't run the {sq:g} mm check")
+    check = "\n".join(lines)
+    print("\n[4] Check (more pairs = more trustworthy):\n  " + "\n  ".join(lines))
 
     out = dict(reference=origin, sync_reference=a.ref, image_size=list(size), units="mm",
                small_board_square_mm=round(s, 3),
