@@ -26,6 +26,7 @@ Writes calibration.json and calib_report.txt.
 """
 import argparse
 import json
+import os
 import sys
 
 import cv2
@@ -272,6 +273,26 @@ def bundle_adjust(views, intr, T, s, ref, solve_small=False):
     return Tc, sc, per_cam, (use, b)
 
 
+def shared_moment_report(use, bposes, intr, Tc):
+    """Moments where 2+ cameras saw the board: the ones that tie cameras together. Single-camera views always
+    fit (their board pose is free), so the per-camera medians above can hide problems; these can't."""
+    print("\n  Shared moments (2+ cameras): corner error in each camera, and board square measured by triangulation")
+    for j, v in enumerate(use):
+        cs = [c for c in v["obs"] if c in Tc]
+        if len(cs) < 2:
+            continue
+        errs = []
+        for c in cs:
+            ids, px = v["obs"][c]
+            obj = obj_points(v["board"], ids)
+            r, t = from_T(Tc[c] @ to_T(bposes[j, :3], bposes[j, 3:]))
+            pr, _ = cv2.projectPoints(obj, r, t, intr[c]["K"], intr[c]["D"])
+            errs.append(f"{c} {np.median(np.linalg.norm(pr.reshape(-1, 2) - px, axis=1)):.1f}px")
+        d = triangulate_check([v], intr, Tc, v["board"])
+        sq = f"{np.median(d):.1f} mm (true {BOARDS[v['board']]['square']:g})" if len(d) else "-"
+        print(f"    take {v['take']} frame {v['frame']:6d} {v['board']:5s}: " + ", ".join(errs) + f"  | square {sq}")
+
+
 def triangulate_check(views, intr, Tc, kind="big"):
     """Triangulate board corners seen by 2+ cameras; distance between neighbouring corners vs the square size."""
     cols = BOARDS[kind]["size"][0] - 1
@@ -312,10 +333,19 @@ def main():
                     help="ignore the small board's printed 15 mm and solve its size from the videos (a check)")
     a = ap.parse_args()
 
+    import pickle
     views, size = [], None
     for t in a.takes:
-        v, sz = collect(t, a.ref, a.samples, a.root, set(a.exclude))
+        cache = f"boardviews_take{t}_{a.samples}.pkl"        # detections are slow; reuse them on reruns
+        if os.path.exists(cache):
+            v, sz = pickle.load(open(cache, "rb")); print(f"  take {t}: board detections loaded from {cache}")
+        else:
+            v, sz = collect(t, a.ref, a.samples, a.root)
+            pickle.dump((v, sz), open(cache, "wb"))
         views += v; size = size or sz
+    for v in views:                                          # leave out excluded cameras
+        v["obs"] = {c: o for c, o in v["obs"].items() if c not in a.exclude}
+    views = [v for v in views if v["obs"]]
     cams = sorted({c for v in views for c in v["obs"]} | set(TAKES[a.takes[0]]))
     print(f"\nImage size {size}. Board views per camera:",
           {c: sum(c in v["obs"] for v in views) for c in cams})
@@ -347,7 +377,8 @@ def main():
         print(f"  NOT placed (never saw a board together with a placed camera): {missing}")
 
     print("\n[3] Bundle adjustment:")
-    Tc, s, per_cam, _ = bundle_adjust(views, intr, T, s0, origin, a.solve_small_size)
+    Tc, s, per_cam, (use, bposes) = bundle_adjust(views, intr, T, s0, origin, a.solve_small_size)
+    shared_moment_report(use, bposes, intr, Tc)
     s *= BOARDS["small"]["square"]
     print(f"  small-board square size: {s:.2f} mm" + (" (solved from video; label says 15.00)" if a.solve_small_size else " (from its label)"))
     for c, e in per_cam.items():
