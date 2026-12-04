@@ -71,6 +71,25 @@ def find_corners(gray, name, det):
     return ci.ravel().astype(int), cc.reshape(-1, 2) / up
 
 
+def read_frames(path, wanted):
+    """Yield (frame_index, image) for the wanted frame numbers by reading the video straight through.
+    OpenCV's jump-to-frame (CAP_PROP_POS_FRAMES) is not frame-accurate on GoPro H.264/H.265 files - it can
+    land several frames off, which made 'the same moment' differ between cameras. Reading in order is exact."""
+    wanted = sorted(set(int(w) for w in wanted if w >= 0))
+    cap = cv2.VideoCapture(path)
+    i, k = 0, 0
+    while k < len(wanted):
+        if not cap.grab():
+            break
+        if i == wanted[k]:
+            ok, img = cap.retrieve()
+            if ok:
+                yield i, img
+            k += 1
+        i += 1
+    cap.release()
+
+
 def collect(take, ref, n_samples, root, exclude=()):
     """Grab the same moment from every camera, n_samples times across the take."""
     name = TAKE_BOARD[take]
@@ -78,30 +97,23 @@ def collect(take, ref, n_samples, root, exclude=()):
     sync = json.load(open(f"sync_take{take}.json"))
     if sync["reference"] != ref:
         sys.exit(f"sync_take{take}.json uses reference {sync['reference']}, not {ref}. Rerun sync_audio.py --ref {ref}.")
-    caps = {c: cv2.VideoCapture(find_video(root, c, n)) for c, n in TAKES[take].items() if c not in exclude or c == ref}
-    nfr = {c: int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) for c, cap in caps.items()}
-    views, size = [], None
-    for k, fr in enumerate(np.linspace(nfr[ref] * 0.03, nfr[ref] * 0.97, n_samples).astype(int)):
-        obs = {}
-        for c, cap in caps.items():
-            if c in exclude:
-                continue
-            f = int(round(fr - sync["offset_frames"][c]))          # frame in ref = frame in cam + offset
-            if not 0 <= f < nfr[c]:
-                continue
-            cap.set(cv2.CAP_PROP_POS_FRAMES, f)
-            ok, img = cap.read()
-            if not ok:
-                continue
+    paths = {c: find_video(root, c, n) for c, n in TAKES[take].items() if c not in exclude}
+    nfr_ref = int(cv2.VideoCapture(find_video(root, ref, TAKES[take][ref])).get(cv2.CAP_PROP_FRAME_COUNT))
+    moments = np.linspace(nfr_ref * 0.03, nfr_ref * 0.97, n_samples).astype(int)
+    found = {int(fr): {} for fr in moments}
+    size = None
+    for c, path in paths.items():
+        cam_to_ref = {int(round(fr - sync["offset_frames"][c])): int(fr) for fr in moments}   # ref = cam + offset
+        n = 0
+        for f, img in read_frames(path, cam_to_ref):
             g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             size = size or g.shape[::-1]
             r = find_corners(g, name, det)
             if r is not None:
-                obs[c] = r
-        if obs:
-            views.append(dict(take=take, board=name, frame=int(fr), obs=obs))
-        print(f"\r  take {take}: moment {k + 1}/{n_samples}, board seen by {sorted(obs)}        ", end="", flush=True)
-    print()
+                found[cam_to_ref[f]][c] = r; n += 1
+            print(f"\r  take {take} {c}: frame {f}, board found {n} times        ", end="", flush=True)
+        print()
+    views = [dict(take=take, board=name, frame=fr, obs=obs) for fr, obs in found.items() if obs]
     return views, size
 
 
@@ -336,7 +348,7 @@ def main():
     import pickle
     views, size = [], None
     for t in a.takes:
-        cache = f"boardviews_take{t}_{a.samples}.pkl"        # detections are slow; reuse them on reruns
+        cache = f"boardviews_take{t}_{a.samples}_seq.pkl"        # detections are slow; reuse them on reruns
         if os.path.exists(cache):
             v, sz = pickle.load(open(cache, "rb")); print(f"  take {t}: board detections loaded from {cache}")
         else:

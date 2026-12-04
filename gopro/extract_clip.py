@@ -21,6 +21,7 @@ import shutil
 import cv2
 import numpy as np
 
+from calibrate import read_frames
 from detect_board import find_video
 from sync_audio import TAKES          # has every take (5-9), including the jerboa takes 7 and 9
 
@@ -75,17 +76,11 @@ def main():
     for c in a.cams:
         os.makedirs(f"{out}/{c}")
         want = {int(round(r - sync["offset_frames"][c])): i for i, r in enumerate(ref_frames)}   # cam frame -> index
-        cap = cv2.VideoCapture(find_video(a.root, c, TAKES[a.take][c]))
-        first, last = min(want), max(want)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, first)
-        for f in range(first, last + 1):                       # read straight through: faster than seeking
-            ok, img = cap.read()
-            if not ok:
-                break
-            if f in want:
-                i = want[f]
-                cv2.imwrite(f"{out}/{c}/{i:05d}.jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
-                meta["frames"][i]["cam_frame"][c] = f
+        # read from the very start: OpenCV's jump-to-frame can land a few frames off on GoPro files
+        for f, img in read_frames(find_video(a.root, c, TAKES[a.take][c]), want):
+            i = want[f]
+            cv2.imwrite(f"{out}/{c}/{i:05d}.jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            meta["frames"][i]["cam_frame"][c] = f
         print(f"  {c}: {len(os.listdir(f'{out}/{c}'))} frames")
     json.dump(meta, open(f"{out}/frames.json", "w"), indent=1)
     shutil.make_archive(out, "zip", ".", out)
