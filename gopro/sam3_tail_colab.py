@@ -50,7 +50,16 @@ def main():
 
     from sam3.model_builder import build_sam3_image_model
     from sam3.model.sam3_image_processor import Sam3Processor
-    proc = Sam3Processor(build_sam3_image_model())
+    # In Colab the cloned "sam3" folder sits next to this script, which confuses SAM3's own lookup of its
+    # tokenizer file (TypeError ... NoneType). Find that file ourselves and pass it in.
+    import glob
+    import sam3 as _s
+    roots = [os.path.dirname(os.path.abspath(f)) for f in [getattr(_s, "__file__", None)] if f]
+    roots += list(getattr(_s, "__path__", [])) + ["sam3", "/content/sam3"]
+    bpe = next((g for r in roots for g in glob.glob(os.path.join(r, "**", "bpe_simple_vocab_16e6.txt.gz"), recursive=True)), None)
+    if bpe is None:
+        raise SystemExit("Can't find SAM3's bpe_simple_vocab_16e6.txt.gz - is the sam3 repo cloned in /content?")
+    proc = Sam3Processor(build_sam3_image_model(bpe_path=bpe))
 
     meta = json.load(open(f"{a.clip}/frames.json"))
     out = a.clip.replace("_clip", "_masks")
