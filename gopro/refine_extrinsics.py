@@ -182,9 +182,25 @@ def main():
         r0 += 2 * n
     print(f"\nFitting {nf} camera positions with {nv} board views and {nl} landmarks...")
     sol = least_squares(resid, x0, jac_sparsity=A, loss="huber", f_scale=3.0, x_scale="jac", max_nfev=300)
+    c0, c1 = 0.5 * np.sum(resid(x0) ** 2), 0.5 * np.sum(resid(sol.x) ** 2)
+    print(f"  fit: {sol.nfev} steps, error {c0:.3g} -> {c1:.3g} ({sol.message})")
     T, B, L = unpack(sol.x)
     for c in free:
         cams[c]["T"] = T[c]
+
+    # Which clicks disagree? Triangulate each landmark from the two trusted cameras and show the miss in every camera.
+    print("\n  per-landmark check (px miss in each camera; big numbers = probably a mismatched click):")
+    print("    id  " + "".join(f"{c:>10s}" for c in sorted(lm)))
+    for k in ids:
+        seen = [c for c in lm if k in lm[c]]
+        Xk = triangulate({c: lm[c][k] for c in seen}, cams)
+        row = ""
+        for c in sorted(lm):
+            row += f"{np.linalg.norm(proj(Xk, cams[c]['T'], cams[c])[0] - lm[c][k]):10.1f}" if k in lm[c] else f"{'-':>10s}"
+        print(f"    {k:>3s} " + row)
+    few = [c for c in free if sum(k in lm.get(c, {}) for k in ids) < 6]
+    if few:
+        print(f"\n  WARNING: {few} have fewer than 6 landmarks - not enough to pin them down. Click more points they can see.")
 
     print("\nAfter:")
     epipolar_report(cams, views, lm)
