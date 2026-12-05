@@ -40,11 +40,23 @@ def best_mask(out, min_score):
     return np.squeeze(m) > 0.5, float(scores[k])
 
 
+def best_of(proc, state, prompts, min_score):
+    """Try each comma-separated prompt; keep the most confident mask."""
+    best = (None, 0.0)
+    for p in [x.strip() for x in prompts.split(",") if x.strip()]:
+        m, sc = best_mask(proc.set_text_prompt(state=state, prompt=p), min_score)
+        if m is not None and sc > best[1]:
+            best = (m, sc)
+    return best
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clip", default="take7_clip")
-    ap.add_argument("--tail_prompt", default="tail")
-    ap.add_argument("--animal_prompt", default="jerboa")
+    ap.add_argument("--tail_prompt", default="tail,mouse tail,rodent tail,long thin tail",
+                    help="comma-separated; each frame keeps whichever prompt SAM3 is most sure about")
+    ap.add_argument("--animal_prompt", default="small animal,mouse",
+                    help="comma-separated ('jerboa' is too rare a word for SAM3: it never scored)")
     ap.add_argument("--min_score", type=float, default=0.3)
     a = ap.parse_args()
 
@@ -72,8 +84,8 @@ def main():
         for n in names:
             img = Image.open(f"{a.clip}/{c}/{n}").convert("RGB")
             state = proc.set_image(img)
-            tail, st = best_mask(proc.set_text_prompt(state=state, prompt=a.tail_prompt), a.min_score)
-            animal, sa = best_mask(proc.set_text_prompt(state=state, prompt=a.animal_prompt), a.min_score)
+            tail, st = best_of(proc, state, a.tail_prompt, a.min_score)
+            animal, sa = best_of(proc, state, a.animal_prompt, a.min_score)
             stem = n[:-4]
             for name, m in (("tail", tail), ("animal", animal)):
                 if m is not None:
