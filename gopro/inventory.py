@@ -3,7 +3,7 @@ Step 0 for the 5-GoPro recording: what's in each camera folder?
 
 For every video in every camera folder it reports length, frame rate, resolution, recording
 time and GoPro timecode (if the cameras were timecode-synced), and saves a contact sheet of
-thumbnails (one per video, taken 1/3 of the way in), so board videos and jerboa trials can be
+thumbnails (two per video: ~3 s in, where the calibration board is, and 1/3 of the way in), so board videos and jerboa trials can be
 told apart at a glance.
 
 Usage (Colab, after copying the data to Drive):
@@ -43,14 +43,17 @@ def probe(path):
 
 
 def thumb(path, w=320):
+    """Two frames side by side: ~3 s in (calibration board at the start) and 1/3 of the way in."""
     cap = cv2.VideoCapture(path)
-    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    cap.set(cv2.CAP_PROP_POS_FRAMES, max(n // 3, 0))
-    ok, f = cap.read()
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    out = []
+    for i in (min(int(3 * fps), max(n - 1, 0)), max(n // 3, 0)):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+        ok, f = cap.read()
+        out.append(cv2.resize(f, (w, int(w * f.shape[0] / f.shape[1]))) if ok else np.zeros((int(w * 9 / 16), w, 3), np.uint8))
     cap.release()
-    if not ok:
-        return np.zeros((int(w * 9 / 16), w, 3), np.uint8)
-    return cv2.resize(f, (w, int(w * f.shape[0] / f.shape[1])))
+    h = max(o.shape[0] for o in out)
+    return np.hstack([cv2.copyMakeBorder(o, 0, h - o.shape[0], 0, 2, cv2.BORDER_CONSTANT) for o in out])
 
 
 def main(root, use_lrv=False):
@@ -74,7 +77,7 @@ def main(root, use_lrv=False):
         if tiles:
             h = max(t.shape[0] for t in tiles)
             tiles = [cv2.copyMakeBorder(t, 0, h - t.shape[0], 0, 0, cv2.BORDER_CONSTANT) for t in tiles]
-            per_row = 6
+            per_row = 3
             rows_img = [np.hstack(tiles[i:i + per_row] + [np.zeros_like(tiles[0])] * (per_row - len(tiles[i:i + per_row])))
                         for i in range(0, len(tiles), per_row)]
             cv2.imwrite(f"contact_{cam}.jpg", np.vstack(rows_img))
