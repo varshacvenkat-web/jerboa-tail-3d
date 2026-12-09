@@ -4,9 +4,9 @@ No calibration needed - this is the 2D part of the pipeline.
 
 Folder layout (on your Mac):  ~/Downloads/20261206_JerbJump/GP6, GP7, GP8, GP9, GP10  (one sub-folder per camera)
 
-1. Which files belong to the same take?  (uses recording times; works on .LRV previews too)
+1. Which files belong to the same take?  (matches video lengths; works on .LRV previews too)
      python3 jump_demo.py match --root ~/Downloads/20261206_JerbJump
-   -> table of takes: one file per camera, recorded within a few seconds of each other
+   -> table of takes (one file per camera, matched by video length) + match.csv
 
 2. Where in the take is the jump?  (give the 5 full .MP4s of one take, from the match table)
      python3 jump_demo.py preview --videos GP6/GX010xxx.MP4 GP7/... GP8/... GP9/... GP10/...
@@ -55,31 +55,63 @@ def video_info(path):
                 created=datetime.fromisoformat(t.replace("Z", "+00:00")) if t else None)
 
 
-def match(root, tol_s):
-    cams = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
-    vids = []
+def align(ref, other, gap=6.0):
+    """Line up two cameras' video lists by their lengths (same take = same length, the remote starts and stops
+    them together). Needleman-Wunsch on durations; returns {ref index: other index}."""
+    n, m = len(ref), len(other)
+    def cost(a, b):
+        d = abs(a - b)
+        return d / max(1.0, 0.02 * max(a, b)) if d <= max(2.0, 0.05 * max(a, b)) else 1e6
+    D = np.zeros((n + 1, m + 1)); D[:, 0] = np.arange(n + 1) * gap; D[0, :] = np.arange(m + 1) * gap
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            D[i, j] = min(D[i - 1, j - 1] + cost(ref[i - 1], other[j - 1]), D[i - 1, j] + gap, D[i, j - 1] + gap)
+    i, j, pairs = n, m, {}
+    while i > 0 and j > 0:
+        if D[i, j] == D[i - 1, j - 1] + cost(ref[i - 1], other[j - 1]) and cost(ref[i - 1], other[j - 1]) < 1e6:
+            pairs[i - 1] = j - 1; i -= 1; j -= 1
+        elif D[i, j] == D[i - 1, j] + gap:
+            i -= 1
+        else:
+            j -= 1
+    return pairs
+
+
+def match(root, tol_s=None):
+    """Which file in each camera belongs to the same take. GoPro clocks can be off by hours, so takes are
+    matched by the sequence of video LENGTHS (each camera's own files kept in recording order)."""
+    cams = sorted((d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d))),
+                  key=lambda c: (len(c), c))
+    lists = {}
     for c in cams:
         names = sorted(f for f in os.listdir(os.path.join(root, c)) if f.lower().endswith(VIDEO))
         mp4 = {os.path.splitext(f)[0][2:] for f in names if f.lower().endswith(".mp4")}
-        for f in names:            # keep the .MP4 when both a .MP4 and its .LRV are there
+        L = []
+        for f in names:            # one entry per recording: the .MP4 if there, else its .LRV
             if f.lower().endswith(".lrv") and os.path.splitext(f)[0][2:] in mp4:
                 continue
-            info = video_info(os.path.join(root, c, f))
-            if info["created"]:
-                vids.append((info["created"], c, f, info["dur"]))
-    vids.sort()
-    takes = []
-    for t, c, f, d in vids:
-        if takes and (t - takes[-1]["t0"]).total_seconds() <= tol_s and c not in takes[-1]["files"]:
-            takes[-1]["files"][c] = (f, d)
-        else:
-            takes.append(dict(t0=t, files={c: (f, d)}))
-    print(f"{'take':>4s}  {'recorded (UTC)':19s} " + "".join(f"{c:>18s}" for c in cams))
-    for i, tk in enumerate(takes, 1):
-        row = "".join(f"{(tk['files'][c][0] + ' ' + str(round(tk['files'][c][1])) + 's') if c in tk['files'] else '-':>18s}" for c in cams)
-        print(f"{i:4d}  {tk['t0'].strftime('%Y-%m-%d %H:%M:%S')} {row}")
-    print("\nRows = takes (files started within a few seconds of each other). Note: GoPro clocks can be off by")
-    print("minutes; if one camera never lines up, it's that camera's clock - match it by length instead.")
+            L.append((f, video_info(os.path.join(root, c, f))["dur"]))
+        lists[c] = L
+        print(f"  {c}: {len(L)} videos", flush=True)
+    ref = max(cams, key=lambda c: len(lists[c]))
+    rd = [d for _, d in lists[ref]]
+    maps = {c: align(rd, [d for _, d in lists[c]]) for c in cams if c != ref}
+    rows = []
+    for i, (f, d) in enumerate(lists[ref]):
+        row = {ref: f}
+        for c in maps:
+            if i in maps[c]:
+                row[c] = lists[c][maps[c][i]][0]
+        rows.append((i + 1, round(d), row))
+    with open("match.csv", "w") as fh:
+        fh.write("take,length_s," + ",".join(cams) + "\n")
+        for k, d, row in rows:
+            fh.write(f"{k},{d}," + ",".join(row.get(c, "") for c in cams) + "\n")
+    print(f"\n{'take':>4s} {'len s':>6s} " + "".join(f"{c:>15s}" for c in cams) + "   cams")
+    for k, d, row in rows:
+        print(f"{k:4d} {d:6d} " + "".join(f"{row.get(c, '-'):>15s}" for c in cams) + f"   {len(row)}")
+    print(f"\nMatched by video length (camera clocks disagree). Reference list: {ref}. Saved match.csv")
+    print("Short clips (under ~5 s) can match by chance - check those by eye.")
 
 
 def preview(videos, every_s, w=200):
@@ -194,7 +226,7 @@ def montage(clip_dir, masks_dir, tile_w, fps_out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    m = sub.add_parser("match"); m.add_argument("--root", required=True); m.add_argument("--tol_s", type=float, default=5)
+    m = sub.add_parser("match"); m.add_argument("--root", required=True)
     p = sub.add_parser("preview"); p.add_argument("--videos", nargs="+", required=True); p.add_argument("--every_s", type=float, default=2)
     c = sub.add_parser("clip"); c.add_argument("--videos", nargs="+", required=True); c.add_argument("--start", type=float, required=True)
     c.add_argument("--dur", type=float, default=2); c.add_argument("--step", type=int, default=2); c.add_argument("--max_lag_s", type=float, default=5)
@@ -202,7 +234,7 @@ def main():
     g.add_argument("--tile_w", type=int, default=480); g.add_argument("--fps_out", type=int, default=15)
     a = ap.parse_args()
     if a.cmd == "match":
-        match(a.root, a.tol_s)
+        match(a.root)
     elif a.cmd == "preview":
         preview(a.videos, a.every_s)
     elif a.cmd == "clip":
