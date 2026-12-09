@@ -59,16 +59,23 @@ def make_detector(name):
 
 
 def find_corners(gray, name, det):
-    """-> (corner ids, pixel positions Nx2) at full resolution, or None."""
-    up = 2 if BOARDS[name]["small"] else 1
-    g = gray
-    if up > 1:
-        g = cv2.createCLAHE(3.0, (8, 8)).apply(gray)
-        g = cv2.resize(g, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
-    cc, ci, _, _ = det.detectBoard(g)
-    if ci is None or len(ci) < MIN_CORNERS:
-        return None
-    return ci.ravel().astype(int), cc.reshape(-1, 2) / up
+    """-> (corner ids, pixel positions Nx2) at full resolution, or None.
+    Small board: tries two clean-ups and keeps the better one -
+      a) contrast boost + 2x upscale (works on clear views, the 20261119 data)
+      b) light blur + contrast boost: removes the fine mesh of the box wall that the cameras look through
+         (20261206 JerbJump data), which otherwise breaks up the little markers."""
+    if not BOARDS[name]["small"]:
+        cc, ci, _, _ = det.detectBoard(gray)
+        return None if ci is None or len(ci) < MIN_CORNERS else (ci.ravel().astype(int), cc.reshape(-1, 2))
+    best = None
+    clahe = cv2.createCLAHE(2.0, (8, 8))
+    sigma = 1.7 * max(gray.shape) / 2576            # tuned on a 1448x2576 frame of GP6, take 24
+    for g, up in ((cv2.resize(cv2.createCLAHE(3.0, (8, 8)).apply(gray), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 2),
+                  (clahe.apply(cv2.GaussianBlur(gray, (0, 0), sigma)), 1)):
+        cc, ci, _, _ = det.detectBoard(g)
+        if ci is not None and len(ci) >= MIN_CORNERS and (best is None or len(ci) > len(best[0])):
+            best = (ci.ravel().astype(int), cc.reshape(-1, 2) / up)
+    return best
 
 
 def read_frames(path, wanted):
