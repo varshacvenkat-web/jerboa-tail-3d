@@ -23,9 +23,40 @@ import cv2
 import numpy as np
 
 import calibrate as C
-from refine_sync import best_start, pair_score
 import contextlib
 import io
+
+
+def pair_score(views, intr, a, b, T0):
+    """Fit cameras a and b together on these moments; median over moments of the worse camera's error (px)."""
+    sub = [dict(v, obs={c: o for c, o in v["obs"].items() if c in (a, b)}) for v in views]
+    for v in sub:
+        v["pose"] = {c: C.board_pose(v, c, intr) for c in v["obs"]}
+    with contextlib.redirect_stdout(io.StringIO()):
+        Tc, _, _, (use, bp) = C.bundle_adjust(sub, intr, T0, 1.0, a)
+    worst = []
+    for j, v in enumerate(use):
+        e = []
+        for c in (a, b):
+            ids, px = v["obs"][c]
+            r, t = C.from_T(Tc[c] @ C.to_T(bp[j, :3], bp[j, 3:]))
+            pr, _ = cv2.projectPoints(C.obj_points(v["board"], ids), r, t, intr[c]["K"], intr[c]["D"])
+            e.append(np.median(np.linalg.norm(pr.reshape(-1, 2) - px, axis=1)))
+        worst.append(max(e))
+    return float(np.median(worst)), Tc
+
+
+def best_start(views, intr, a, b):
+    """Try each moment's own camera-to-camera guess as a start; keep the best (the fit can get stuck otherwise)."""
+    best = None
+    for v in views:
+        pa, pb = C.board_pose(v, a, intr), C.board_pose(v, b, intr)
+        if pa is None or pb is None:
+            continue
+        sc, Tc = pair_score(views, intr, a, b, {a: np.eye(4), b: pb @ np.linalg.inv(pa)})
+        if best is None or sc < best[0]:
+            best = (sc, Tc)
+    return best
 
 
 def main():
