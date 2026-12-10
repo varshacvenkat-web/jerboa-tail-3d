@@ -8,6 +8,9 @@ so calibration and jump come from the same recording: the cameras can't have mov
      --cal_start/--cal_end: seconds of the video where the board is shown (look at jump_preview.jpg)
      --board big|small|auto (auto tries both on a few frames)
 
+If the corner errors look uneven between cameras (moving board + a few frames of sync error), run
+  refine_sync_videos.py --cache <the boardviews_*.pkl printed below>, then this again (it reuses everything).
+
 Writes calibration.json (same format as calibrate.py, used by tail_3d_take.py) and calib_report.txt.
 Then:  jump_demo.py clip ... (same --videos)  ->  SAM3 in Colab  ->
        python3 ~/Downloads/tail_3d_take.py --masks jump_masks --calib calibration.json
@@ -56,15 +59,22 @@ def main():
     ref = cams[0]
     fps = video_info(a.videos[0])["fps"]
 
-    print(f"[0] Audio sync of {len(cams)} cameras ({fps:.2f} fps)...")
-    A = {c: audio(path[c]) for c in cams}
-    E = {c: envelope(x) for c, x in A.items()}
-    offs, used = solve_all_pairs(A, E, cams, ref, a.max_lag_s, fps)
-    offset_frames = {c: float(offs[c]) * fps for c in cams}
-    for c in cams:
-        print(f"  {c:8s} starts {offs[c]:+.3f} s ({offset_frames[c]:+.1f} frames) after {ref}"
-              + ("   <- weak audio match" if c != ref and used[c] < 2 else ""))
-    json.dump(dict(reference=ref, fps=fps, offset_frames=offset_frames, videos=path), open("sync_jump.json", "w"), indent=2)
+    old = json.load(open("sync_jump.json")) if os.path.exists("sync_jump.json") else {}
+    if old.get("refined") and old.get("videos") == path:
+        offset_frames = old["offset_frames"]
+        print("[0] Using the board-refined sync from sync_jump.json (refine_sync_videos.py):")
+        for c in cams:
+            print(f"  {c:8s} {offset_frames[c]:+.1f} frames after {ref}")
+    else:
+        print(f"[0] Audio sync of {len(cams)} cameras ({fps:.2f} fps)...")
+        A = {c: audio(path[c]) for c in cams}
+        E = {c: envelope(x) for c, x in A.items()}
+        offs, used = solve_all_pairs(A, E, cams, ref, a.max_lag_s, fps)
+        offset_frames = {c: float(offs[c]) * fps for c in cams}
+        for c in cams:
+            print(f"  {c:8s} starts {offs[c]:+.3f} s ({offset_frames[c]:+.1f} frames) after {ref}"
+                  + ("   <- weak audio match" if c != ref and used[c] < 2 else ""))
+        json.dump(dict(reference=ref, fps=fps, offset_frames=offset_frames, videos=path), open("sync_jump.json", "w"), indent=2)
 
     board = a.board if a.board != "auto" else pick_board(path[ref], fps, a.cal_start, a.cal_end)
     print(f"  using the {board} board ({C.BOARDS[board]['square']:g} mm squares)")
@@ -92,6 +102,7 @@ def main():
         views = [dict(take="jump", board=board, frame=fr, obs=obs) for fr, obs in found.items() if obs]
         pickle.dump((views, size), open(cache, "wb"))
 
+    print(f"  (board-detection cache: {cache})")
     print(f"\nImage size {size}. Board views per camera:", {c: sum(c in v["obs"] for v in views) for c in cams})
     pairs = {}
     for v in views:

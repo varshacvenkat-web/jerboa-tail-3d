@@ -97,13 +97,17 @@ def main():
             if start is None:
                 continue
             base = {v["frame"]: int(round(v["frame"] - sync["offset_frames"][c])) for v in shared}
-            wanted = {base[fr] + s: (fr, s) for fr in base for s in range(-a.max_shift, a.max_shift + 1)}
+            wanted = {}                 # frame -> every (moment, shift) that needs it (shifted windows can overlap)
+            for fr in base:
+                for s in range(-a.max_shift, a.max_shift + 1):
+                    wanted.setdefault(base[fr] + s, []).append((fr, s))
             got = {}
             print(f"take {t} {c}: reading {len(wanted)} frames around {len(shared)} shared moments...")
             for f, img in C.read_frames(find_video(a.root, c, TAKES[t][c]), wanted):
                 r = C.find_corners(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), name, det)
                 if r is not None:
-                    got[wanted[f]] = r
+                    for key in wanted[f]:
+                        got[key] = r
             scores = {}
             for s in range(-a.max_shift, a.max_shift + 1):
                 trial = [dict(v, obs={**v["obs"], c: got[(v["frame"], s)]}) for v in shared if (v["frame"], s) in got]

@@ -142,10 +142,16 @@ def clip(videos, start, dur, step, max_lag_s):
     cams = [cam_of(p) for p in videos]
     path = dict(zip(cams, videos))
     fps = video_info(videos[0])["fps"]
-    print(f"Reading audio from {len(cams)} cameras ({fps:.2f} fps)...")
-    A = {c: audio(path[c]) for c in cams}
-    E = {c: envelope(x) for c, x in A.items()}
-    offs, used = solve_all_pairs(A, E, cams, cams[0], max_lag_s, fps)
+    old = json.load(open("sync_jump.json")) if os.path.exists("sync_jump.json") else {}
+    if old.get("videos") and set(old["videos"].values()) == set(path.values()) and old.get("reference") == cams[0]:
+        print("Using the sync in sync_jump.json (same videos as the calibration" + (", board-refined)" if old.get("refined") else ")"))
+        offs = {c: old["offset_frames"][c] / fps for c in cams}
+        used = {c: 9 for c in cams}
+    else:
+        print(f"Reading audio from {len(cams)} cameras ({fps:.2f} fps)...")
+        A = {c: audio(path[c]) for c in cams}
+        E = {c: envelope(x) for c, x in A.items()}
+        offs, used = solve_all_pairs(A, E, cams, cams[0], max_lag_s, fps)
     print(f"\n{'camera':8s} {'starts later than ' + cams[0] + ' by':>28s}")
     for c in cams:
         flag = "   <- weak audio match, check the montage by eye" if c != cams[0] and used[c] < 2 else ""
