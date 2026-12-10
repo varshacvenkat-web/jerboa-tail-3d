@@ -143,7 +143,7 @@ def clip(videos, start, dur, step, max_lag_s):
     path = dict(zip(cams, videos))
     fps = video_info(videos[0])["fps"]
     old = json.load(open("sync_jump.json")) if os.path.exists("sync_jump.json") else {}
-    if old.get("videos") and set(old["videos"].values()) == set(path.values()) and old.get("reference") == cams[0]:
+    if old.get("videos") and set(path.values()) <= set(old["videos"].values()) and old.get("reference") == cams[0]:
         print("Using the sync in sync_jump.json (same videos as the calibration" + (", board-refined)" if old.get("refined") else ")"))
         offs = {c: old["offset_frames"][c] / fps for c in cams}
         used = {c: 9 for c in cams}
