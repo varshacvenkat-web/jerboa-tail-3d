@@ -95,11 +95,20 @@ def resample(poly, n):
     return np.c_[np.interp(u, s, poly[:, 0]), np.interp(u, s, poly[:, 1])], s / max(s[-1], 1e-9)
 
 
-def crossing(line, poly, frac, want):
-    """Point where the line a x + b y + c = 0 crosses the polyline, nearest to fraction `want` along it."""
+def crossing(line, poly, frac, want, min_angle=0.0):
+    """Point where the line a x + b y + c = 0 crosses the polyline, nearest to fraction `want` along it.
+    Crossings where the tail runs almost along the line (angle < min_angle degrees) are skipped: there a tiny
+    error slides the match far along the tail, which puts the 3D point at the wrong depth."""
     v = poly @ line[:2] + line[2]
+    ldir = np.array([line[1], -line[0]])
     best = None
     for k in np.nonzero(np.sign(v[:-1]) * np.sign(v[1:]) <= 0)[0]:
+        lo, hi = max(0, k - 3), min(len(poly) - 1, k + 4)          # local tail direction over a few pixels
+        sdir = poly[hi] - poly[lo]
+        if np.linalg.norm(sdir) > 0:
+            ang = np.degrees(np.arccos(min(1.0, abs(sdir @ ldir) / (np.linalg.norm(sdir) * np.linalg.norm(ldir)))))
+            if ang < min_angle:
+                continue
         w = v[k] / (v[k] - v[k + 1]) if v[k] != v[k + 1] else 0.0
         p = poly[k] + w * (poly[k + 1] - poly[k]); f = frac[k] + w * (frac[k + 1] - frac[k])
         if best is None or abs(f - want) < abs(best[1] - want):
@@ -119,7 +128,7 @@ def triangulate(obs, cams):
     return X, err
 
 
-def frame_3d(lines2d, cams, F, n, max_err):
+def frame_3d(lines2d, cams, F, n, max_err, min_angle=0.0):
     """lines2d: {cam: undistorted centreline} -> list of (point, X, n_cams, err) ."""
     if len(lines2d) < 2:
         return []
@@ -134,7 +143,7 @@ def frame_3d(lines2d, cams, F, n, max_err):
             if c == guide:
                 continue
             l = F[(guide, c)] @ np.r_[x, 1]
-            hit = crossing(l / np.linalg.norm(l[:2]), fr[c][0], fr[c][1], k / (n - 1))
+            hit = crossing(l / np.linalg.norm(l[:2]), fr[c][0], fr[c][1], k / (n - 1), min_angle)
             if hit is not None:            # a mask can show only part of the tail, so fractions needn't agree
                 obs[c] = hit[0]
         if len(obs) < 2:
@@ -153,6 +162,8 @@ def main():
     ap.add_argument("--calib", default="calibration.json")
     ap.add_argument("--points", type=int, default=N_POINTS)
     ap.add_argument("--max_err", type=float, default=6.0, help="px; worse camera-points are dropped")
+    ap.add_argument("--min_angle", type=float, default=0.0,
+                    help="deg; skip matches where the tail runs nearly along the other camera's epipolar line")
     ap.add_argument("--exclude", nargs="*", default=[], help="cameras whose masks are wrong, e.g. --exclude GoPro1")
     ap.add_argument("--shifts", default=None, help="clip_shifts.json from refine_clip_sync.py (per-camera frame corrections)")
     a = ap.parse_args()
@@ -180,7 +191,7 @@ def main():
                 continue
             und = cv2.undistortPoints(poly.reshape(-1, 1, 2), cams[c]["K"], cams[c]["D"], P=cams[c]["K"])[:, 0]
             lines2d[c] = und; seen[c] += 1
-        for k, X, nc, e in frame_3d(lines2d, cams, F, a.points, a.max_err):
+        for k, X, nc, e in frame_3d(lines2d, cams, F, a.points, a.max_err, a.min_angle):
             rows.append((i0, fm["time_s"], k, *X, nc, e))
     print("Moments where each camera's tail was usable:", seen, f"of {len(meta['frames'])}")
     if not rows:
