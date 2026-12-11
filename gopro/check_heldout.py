@@ -30,7 +30,9 @@ def main():
     meta = json.load(open(f"{a.masks}/frames.json"))
     rows = np.genfromtxt(a.csv, delimiter=",", names=True)
     moments = np.unique(rows["i"]).astype(int)
-    print(f"{len(moments)} moments, {len(rows)} 3D tail points from {a.csv}\n")
+    per = np.array([np.sum(rows["i"] == i) for i in moments])
+    print(f"{len(moments)} moments, {len(rows)} 3D tail points from {a.csv} "
+          f"(points per moment: median {np.median(per):.0f}, max {per.max()})\n")
     print(f"{'camera':8s} {'moments':>8s} {'median miss':>12s} {'90% within':>11s}   (px from the 3D tail, projected, to that camera's tail mask)")
 
     for c in meta["cams"]:
@@ -57,14 +59,15 @@ def main():
             q = p[inside].astype(int)
             d = dist[q[:, 1], q[:, 0]]
             d_all += list(d); used += 1
-            if best is None or np.median(d) < best[0]:
-                best = (np.median(d), i, m, p)
+            key = (len(p), -np.median(d))      # picture: the moment with the most 3D points (then the closest)
+            if best is None or key > best[0]:
+                best = (key, i, m, p)
         if not d_all:
             print(f"{c:8s} {'0':>8s}   no moment with both a tail mask and the 3D tail in view"); continue
         d_all = np.array(d_all)
         print(f"{c:8s} {used:8d} {np.median(d_all):12.1f} {np.percentile(d_all, 90):11.1f}")
-        _, i, m, p = best if best else (0, moments[0], None, None)
-        # picture of a typical moment (median one), not just the best
+        _, i, m, p = best
+        print(f"{'':8s} picture: moment {i} with {len(p)} 3D points")
         vis = cv2.cvtColor((m * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR) // 2
         for k, (x, y) in enumerate(p):
             col = (0, int(255 * k / max(1, len(p) - 1)), 255)
